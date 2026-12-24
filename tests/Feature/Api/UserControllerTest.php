@@ -30,11 +30,11 @@ it('rejects guests', function () {
 });
 
 it('lets an admin search users', function () {
-    $admin = User::factory()->create();
+    $admin = User::factory()->create(['name' => 'Admin', 'email' => 'admin@example.com']);
     $admin->assignRole('super-admin');
 
-    User::factory()->create(['name' => 'Jane Doe']);
-    User::factory()->create(['name' => 'John Smith']);
+    User::factory()->create(['name' => 'Jane Doe', 'email' => 'jane@example.com']);
+    User::factory()->create(['name' => 'John Smith', 'email' => 'john@example.com']);
 
     Sanctum::actingAs($admin);
 
@@ -44,9 +44,42 @@ it('lets an admin search users', function () {
         ->assertJsonPath('data.0.name', 'Jane Doe');
 });
 
-it('forbids regular users from listing users', function () {
+it('forbids regular users from listing users, before validating the search', function () {
     Sanctum::actingAs(User::factory()->create());
 
-    $this->getJson(route('api.users.index'))
+    $this->getJson(route('api.users.index', ['sort' => 'email']))
         ->assertForbidden();
 });
+
+it('sorts users by an allowed sort, descending with a leading minus', function () {
+    $admin = User::factory()->create(['name' => 'Admin']);
+    $admin->assignRole('super-admin');
+    User::factory()->create(['name' => 'Zoe']);
+    User::factory()->create(['name' => 'Bea']);
+
+    Sanctum::actingAs($admin);
+
+    $this->getJson(route('api.users.index', ['sort' => '-name']))
+        ->assertSuccessful()
+        ->assertJsonPath('data.0.name', 'Zoe')
+        ->assertJsonPath('data.1.name', 'Bea');
+});
+
+it('refuses a search the endpoint does not allow', function (array $parameters, string $field) {
+    $admin = User::factory()->create();
+    $admin->assignRole('super-admin');
+
+    Sanctum::actingAs($admin);
+
+    $this->getJson(route('api.users.index', $parameters))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors($field);
+})->with([
+    'unknown sort' => [['sort' => 'email'], 'sort'],
+    'unknown sort after an allowed one' => [['sort' => 'name,-email'], 'sort'],
+    'filter' => [['filter' => ['email' => 'jane@example.com']], 'filter'],
+    'include' => [['include' => 'roles'], 'include'],
+    'page too large' => [['page' => ['size' => 31]], 'page.size'],
+    'unknown page key' => [['page' => ['offset' => 10]], 'page'],
+    'query too long' => [['query' => str_repeat('a', 101)], 'query'],
+]);
