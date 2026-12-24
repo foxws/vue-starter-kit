@@ -47,6 +47,9 @@ return Application::configure(basePath: $basePath)
                 Request::HEADER_X_FORWARDED_PROTO,
         );
 
+        // A new password signs every other session out
+        $middleware->authenticateSessions();
+
         // Global middleware aliases for convenient usage in routes and controllers
         $middleware->alias([
             'abilities' => CheckAbilities::class,
